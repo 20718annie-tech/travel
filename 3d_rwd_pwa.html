@@ -1,0 +1,1661 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <!-- RWD 視口與安全區域適配設定 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0b1120">
+    <meta name="description" content="東京迪士尼樂園一日遊 3D 互動地圖 - 結合 Three.js 實體 3D 建築與 Tone.js 夢幻音樂盒音效的沉浸式旅遊體驗">
+    
+    <!-- PWA iOS Safari 與 Android 支援設定 -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="迪士尼3D導覽">
+    <link rel="manifest" href="./manifest.json">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23ec4899'/%3E%3Ctext x='50' y='68' font-size='56' text-anchor='middle'%3E🏰%3C/text%3E%3C/svg%3E">
+    <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23ec4899'/%3E%3Ctext x='50' y='68' font-size='56' text-anchor='middle'%3E🏰%3C/text%3E%3C/svg%3E">
+
+    <title>東京迪士尼樂園一日遊 3D 互動地圖</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js (r128) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Tone.js for Dreamy Disney-style Music Box & Fireworks SFX -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --safe-top: env(safe-area-inset-top, 0px);
+            --safe-bottom: env(safe-area-inset-bottom, 0px);
+            --safe-left: env(safe-area-inset-left, 0px);
+            --safe-right: env(safe-area-inset-right, 0px);
+        }
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #0b1120;
+            touch-action: none;
+            user-select: none;
+            width: 100vw;
+            height: 100dvh;
+        }
+        #canvas-wrapper {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+        }
+        .safe-header {
+            padding-top: calc(0.75rem + var(--safe-top));
+            padding-left: calc(0.75rem + var(--safe-left));
+            padding-right: calc(0.75rem + var(--safe-right));
+        }
+        .safe-footer {
+            padding-bottom: calc(0.75rem + var(--safe-bottom));
+            padding-left: calc(0.75rem + var(--safe-left));
+            padding-right: calc(0.75rem + var(--safe-right));
+        }
+        @keyframes pulseMagic {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(244, 114, 182, 0.55); }
+            50% { box-shadow: 0 0 0 6px rgba(244, 114, 182, 0); }
+        }
+        .active-zone {
+            animation: pulseMagic 2s infinite;
+            border-color: #f472b6 !important;
+            background: rgba(244, 114, 182, 0.25) !important;
+        }
+        /* 自訂滑桿觸控體驗 */
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #f472b6;
+            border: 2px solid #ffffff;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body class="text-white">
+
+    <!-- 3D WebGL Canvas Container -->
+    <div id="canvas-wrapper"></div>
+
+    <!-- Top HUD: RWD 響應式標題列與功能按鈕 -->
+    <header class="fixed top-0 left-0 right-0 z-20 safe-header pointer-events-none flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2">
+        <!-- 標題與時間狀態列 -->
+        <div class="glass-panel rounded-2xl px-3.5 py-2 sm:px-4 sm:py-2.5 pointer-events-auto flex items-center justify-between md:justify-start gap-3">
+            <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div class="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-gradient-to-br from-pink-500 via-purple-500 to-sky-500 flex items-center justify-center text-lg sm:text-xl shadow-lg">
+                    🏰
+                </div>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5 sm:gap-2">
+                        <h1 class="font-black text-sm sm:text-base md:text-lg tracking-wide text-white truncate">東京迪士尼樂園 3D</h1>
+                        <span id="park-status-badge" class="shrink-0 text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-pink-500/30 text-pink-200 border border-pink-400/30">✨ 開園</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-slate-300 mt-0.5">
+                        <span id="time-display" class="font-mono font-bold text-amber-300 text-xs sm:text-sm">09:00 AM</span>
+                        <span>•</span>
+                        <span id="phase-display" class="truncate">世界市集迎賓</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 手機版資訊卡片展開/收合按鈕 -->
+            <button id="btn-toggle-card-mobile" title="顯示/隱藏景點說明" class="md:hidden shrink-0 p-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-xs font-bold transition cursor-pointer">
+                📖 簡介
+            </button>
+        </div>
+
+        <!-- 右側互動控制按鈕列 (支援觸控大按鈕) -->
+        <div class="glass-panel rounded-2xl p-1.5 pointer-events-auto flex items-center justify-between sm:justify-end gap-1 sm:gap-1.5">
+            <button id="btn-auto-tour" class="flex-1 sm:flex-initial justify-center px-2.5 sm:px-3 py-2 rounded-xl bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-400 hover:to-purple-500 active:scale-95 text-xs sm:text-sm font-bold flex items-center gap-1 transition shadow-md cursor-pointer">
+                <span id="auto-icon">⏸</span>
+                <span id="auto-text">自動導覽</span>
+            </button>
+            <button id="btn-panorama" title="回到東京迪士尼全景視角" class="px-2.5 sm:px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-xs sm:text-sm font-bold flex items-center gap-1 transition cursor-pointer">
+                <span>🎡</span>
+                <span class="hidden sm:inline">全景</span>
+            </button>
+            <button id="btn-fireworks" title="施放城堡煙火秀" class="px-2.5 sm:px-3 py-2 rounded-xl bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/30 active:scale-95 text-xs sm:text-sm font-bold flex items-center gap-1 transition cursor-pointer">
+                <span>🎆</span>
+                <span class="hidden sm:inline">煙火</span>
+            </button>
+            <button id="btn-install-pwa" title="安裝為桌面/手機 App" class="hidden px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/30 active:scale-95 text-xs sm:text-sm font-bold items-center gap-1 transition cursor-pointer">
+                <span>📲</span>
+                <span class="hidden lg:inline">安裝 App</span>
+            </button>
+            <button id="btn-audio" title="夢幻音樂盒音效開關" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-sm transition cursor-pointer">
+                🔇
+            </button>
+        </div>
+    </header>
+
+    <!-- Floating Attraction / Character Interaction Card (RWD 自適應位置與寬度) -->
+    <aside id="info-card" class="fixed top-32 md:top-24 left-3 right-3 sm:right-auto sm:left-4 z-20 sm:max-w-sm glass-panel rounded-2xl p-3.5 sm:p-4 transition-all duration-300 pointer-events-auto border-l-4 border-pink-400">
+        <div class="flex items-start justify-between gap-2">
+            <div>
+                <span id="card-tag" class="inline-block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-pink-500/25 text-pink-200 mb-1">
+                    ZONE 01 • 09:00 入口大街
+                </span>
+                <h2 id="card-title" class="text-base sm:text-lg font-black text-white">世界市集 & 米奇花壇</h2>
+            </div>
+            <button id="btn-close-card" aria-label="關閉資訊卡" class="text-slate-400 hover:text-white text-sm p-1.5 cursor-pointer">✕</button>
+        </div>
+        <p id="card-desc" class="text-xs sm:text-sm text-slate-200 mt-1.5 leading-relaxed line-clamp-3 sm:line-clamp-none">
+            穿過維多利亞風格玻璃拱頂大街，與入口經典米奇造型花壇合影，購買米奇耳朵髮箍開啟夢幻的一天！
+        </p>
+        <div class="mt-2.5 sm:mt-3 pt-2 border-t border-white/10 flex items-center justify-between text-[11px] sm:text-xs text-sky-300">
+            <span>💡 點擊 3D 建築或遊客互動</span>
+            <button id="btn-interact-npc" class="px-2.5 py-1.5 rounded-lg bg-pink-500/30 hover:bg-pink-500/50 active:scale-95 text-white font-bold transition cursor-pointer">
+                🎈 遊客互動
+            </button>
+        </div>
+    </aside>
+
+    <!-- Bottom Timeline & 5 Disney Lands Selector (RWD 響應式底部面板) -->
+    <footer class="fixed bottom-0 left-0 right-0 z-20 safe-footer pointer-events-none flex flex-col gap-2">
+        <div class="glass-panel rounded-2xl px-3 py-2 sm:px-4 sm:py-2.5 pointer-events-auto max-w-4xl w-full mx-auto">
+            <div class="flex items-center justify-between text-[10px] sm:text-[11px] text-slate-300 mb-1">
+                <span>09:00 晨光</span>
+                <span class="text-pink-300 font-bold truncate px-2">拖曳時間軸體驗日間遊行與夜間煙火</span>
+                <span>21:30 夜空</span>
+            </div>
+            <input id="time-slider" type="range" min="9" max="21.5" step="0.02" value="9.0" aria-label="時間軸滑桿" class="w-full accent-pink-400 h-2 bg-slate-700 rounded-lg cursor-pointer">
+            
+            <div id="zones-container" class="grid grid-cols-5 gap-1 sm:gap-2 mt-2">
+                <button data-zone="0" class="zone-btn active-zone rounded-xl p-1.5 sm:p-2 border border-white/15 bg-white/5 hover:bg-white/15 text-center sm:text-left transition cursor-pointer">
+                    <div class="text-[9px] sm:text-[10px] text-amber-300 font-bold">09:00</div>
+                    <div class="text-[11px] sm:text-xs font-bold truncate">🎪 <span class="hidden xs:inline sm:inline">世界市集</span><span class="sm:hidden">市集</span></div>
+                </button>
+                <button data-zone="1" class="zone-btn rounded-xl p-1.5 sm:p-2 border border-white/15 bg-white/5 hover:bg-white/15 text-center sm:text-left transition cursor-pointer">
+                    <div class="text-[9px] sm:text-[10px] text-orange-300 font-bold">11:30</div>
+                    <div class="text-[11px] sm:text-xs font-bold truncate">⛰️ <span class="hidden xs:inline sm:inline">西部樂園</span><span class="sm:hidden">西部</span></div>
+                </button>
+                <button data-zone="2" class="zone-btn rounded-xl p-1.5 sm:p-2 border border-white/15 bg-white/5 hover:bg-white/15 text-center sm:text-left transition cursor-pointer">
+                    <div class="text-[9px] sm:text-[10px] text-pink-300 font-bold">14:30</div>
+                    <div class="text-[11px] sm:text-xs font-bold truncate">🎠 <span class="hidden xs:inline sm:inline">夢幻樂園</span><span class="sm:hidden">夢幻</span></div>
+                </button>
+                <button data-zone="3" class="zone-btn rounded-xl p-1.5 sm:p-2 border border-white/15 bg-white/5 hover:bg-white/15 text-center sm:text-left transition cursor-pointer">
+                    <div class="text-[9px] sm:text-[10px] text-sky-300 font-bold">17:30</div>
+                    <div class="text-[11px] sm:text-xs font-bold truncate">🚀 <span class="hidden xs:inline sm:inline">明日樂園</span><span class="sm:hidden">明日</span></div>
+                </button>
+                <button data-zone="4" class="zone-btn rounded-xl p-1.5 sm:p-2 border border-white/15 bg-white/5 hover:bg-white/15 text-center sm:text-left transition cursor-pointer">
+                    <div class="text-[9px] sm:text-[10px] text-purple-300 font-bold">20:00</div>
+                    <div class="text-[11px] sm:text-xs font-bold truncate">🎆 <span class="hidden xs:inline sm:inline">灰姑娘城堡</span><span class="sm:hidden">城堡</span></div>
+                </button>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Welcome Start Overlay -->
+    <div id="welcome-modal" class="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-5 sm:p-6 max-w-md w-full text-center border border-pink-400/35">
+            <div class="w-14 h-14 sm:w-16 sm:h-16 mx-auto mb-3 rounded-2xl bg-gradient-to-tr from-pink-500 via-amber-400 to-sky-500 flex items-center justify-center text-2xl sm:text-3xl shadow-xl">
+                🏰
+            </div>
+            <h2 class="text-xl sm:text-2xl font-black text-white mb-2">東京迪士尼樂園 • 3D 夢幻一日遊</h2>
+            <p class="text-xs sm:text-sm text-slate-300 leading-relaxed mb-4">
+                沉浸式體驗從晨光開園到夜晚煙火秀的立體迪士尼世界！<br>
+                • <strong class="text-pink-300">桌面操作</strong>：滑鼠拖曳旋轉、滾輪縮放、點擊地標與遊客<br>
+                • <strong class="text-amber-300">手機觸控</strong>：單指旋轉視角、雙指捏合縮放（支援 PWA 離線安裝）
+            </p>
+            <button id="btn-enter-park" class="w-full py-3 sm:py-3.5 px-6 rounded-2xl bg-gradient-to-r from-pink-500 via-purple-500 to-sky-500 hover:brightness-110 active:scale-95 text-white font-black text-sm sm:text-base shadow-lg transition cursor-pointer">
+                ✨ 進入夢幻王國 (開啟 3D 導覽與音樂)
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * PWA Service Worker 註冊與安裝提示處理
+         * ============================================================================
+         */
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js')
+                    .then(reg => console.log('PWA ServiceWorker 已註冊:', reg.scope))
+                    .catch(err => console.warn('PWA ServiceWorker 註冊略過:', err));
+            });
+        }
+
+        let deferredPrompt = null;
+        const btnInstallPwa = document.getElementById('btn-install-pwa');
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            btnInstallPwa.classList.remove('hidden');
+            btnInstallPwa.classList.add('flex');
+        });
+
+        btnInstallPwa.addEventListener('click', async () => {
+            if (!deferredPrompt) return;
+            deferredPrompt.prompt();
+            const { outcome } = await deferredPrompt.userChoice;
+            if (outcome === 'accepted') {
+                btnInstallPwa.classList.add('hidden');
+            }
+            deferredPrompt = null;
+        });
+
+        /**
+         * ============================================================================
+         * 1. 園區行程與時間演進資料庫
+         * ============================================================================
+         */
+        const TOUR_STOPS = [
+            {
+                id: 0,
+                time: 9.0,
+                tag: "ZONE 01 • 09:00 世界市集 & 大飯店",
+                title: "世界市集 & 東京迪士尼樂園大飯店",
+                desc: "穿過維多利亞雙尖塔飯店門面與十字玻璃拱頂商店街，在經典米奇迎賓花壇前拍下開園第一張紀念照！",
+                pos: new THREE.Vector3(0, 0, 14),
+                theta: 0.25,
+                phi: 0.85,
+                radius: 21,
+                note: "C5"
+            },
+            {
+                id: 1,
+                time: 11.5,
+                tag: "ZONE 02 • 11:30 西部樂園",
+                title: "巨雷山礦車 & 馬克吐溫號蒸氣船",
+                desc: "搭乘高速礦車穿梭在紀念碑谷赤紅砂岩峰群之間，再到美國河畔欣賞三層甲板「馬克吐溫號」豪華蒸氣船緩緩航行。",
+                pos: new THREE.Vector3(-14, 0, 2),
+                theta: -0.75,
+                phi: 0.84,
+                radius: 21,
+                note: "E5"
+            },
+            {
+                id: 2,
+                time: 14.5,
+                tag: "ZONE 03 • 14:30 夢幻樂園",
+                title: "《美女與野獸》城堡 & 飛天小飛象",
+                desc: "走進童話故事書！粉紅色法式城堡、粉彩幾何「小小世界」鐘樓，還有在空中上下飛翔旋轉的飛天小飛象。",
+                pos: new THREE.Vector3(-5, 0, -13),
+                theta: -2.4,
+                phi: 0.86,
+                radius: 20,
+                note: "G5"
+            },
+            {
+                id: 3,
+                time: 17.5,
+                tag: "ZONE 04 • 17:30 明日樂園",
+                title: "太空山 & 星際旅行冒險",
+                desc: "黃昏時分來到充滿未來科幻感的明日樂園！純白摺紙尖肋圓頂「太空山」亮起藍色霓虹光環，展開銀河系高速冒險。",
+                pos: new THREE.Vector3(14, 0, -3),
+                theta: 1.35,
+                phi: 0.84,
+                radius: 20,
+                note: "A5"
+            },
+            {
+                id: 4,
+                time: 20.0,
+                tag: "ZONE 05 • 20:00 灰姑娘城堡夜空",
+                title: "灰姑娘城堡光雕 & 璀璨煙火秀",
+                desc: "夜幕降臨，高聳的藍金尖頂灰姑娘城堡披上夢幻紫藍燈光，伴隨音樂盒旋律，朵朵絢麗煙火在城堡上空綻放！",
+                pos: new THREE.Vector3(0, 2, -1),
+                theta: 0.15,
+                phi: 0.92,
+                radius: 24,
+                note: "C6"
+            }
+        ];
+
+        function getResponsivePanoramaView() {
+            const isPortrait = window.innerHeight > window.innerWidth;
+            return {
+                target: new THREE.Vector3(0, 0, 0),
+                spherical: {
+                    radius: isPortrait ? 66 : 52,
+                    theta: 0.35,
+                    phi: 0.88
+                }
+            };
+        }
+
+        // ----------------------------------------------------------------------------
+        // 2. Tone.js 夢幻音樂盒與煙火音效引擎
+        // ----------------------------------------------------------------------------
+        class DisneySoundEngine {
+            constructor() {
+                this.ready = false;
+                this.muted = true;
+                this.musicBox = null;
+                this.pad = null;
+                this.noiseSynth = null;
+                this.loop = null;
+            }
+
+            async init() {
+                if (this.ready) return;
+                try {
+                    await Tone.start();
+
+                    this.musicBox = new Tone.PolySynth(Tone.Synth, {
+                        oscillator: { type: "sine" },
+                        envelope: { attack: 0.01, decay: 0.45, sustain: 0.15, release: 1.4 }
+                    }).toDestination();
+                    this.musicBox.volume.value = -14;
+
+                    this.pad = new Tone.PolySynth(Tone.Synth, {
+                        oscillator: { type: "triangle" },
+                        envelope: { attack: 0.9, decay: 0.5, sustain: 0.6, release: 2.0 }
+                    }).toDestination();
+                    this.pad.volume.value = -23;
+
+                    this.noiseSynth = new Tone.NoiseSynth({
+                        noise: { type: "pink" },
+                        envelope: { attack: 0.01, decay: 0.35, sustain: 0, release: 0.2 }
+                    }).toDestination();
+                    this.noiseSynth.volume.value = -18;
+
+                    Tone.Transport.bpm.value = 104;
+
+                    const dreamyNotes = [
+                        { time: "0:0", chord: ["C4", "E4", "G4"], notes: ["G5", "E6", "D6", "C6"] },
+                        { time: "1:0", chord: ["F3", "A3", "C4"], notes: ["A5", "C6", "F6", "E6"] },
+                        { time: "2:0", chord: ["D3", "F3", "A3"], notes: ["F5", "A5", "D6", "C6"] },
+                        { time: "3:0", chord: ["G3", "B3", "D4"], notes: ["B5", "D6", "G6", "F6"] }
+                    ];
+
+                    this.loop = new Tone.Part((time, val) => {
+                        if (!this.muted) {
+                            this.pad.triggerAttackRelease(val.chord, "1m", time);
+                            val.notes.forEach((n, idx) => {
+                                this.musicBox.triggerAttackRelease(n, "8n", time + idx * 0.28);
+                            });
+                        }
+                    }, dreamyNotes);
+                    this.loop.loop = true;
+                    this.loop.loopEnd = "4m";
+
+                    this.ready = true;
+                } catch (e) {
+                    console.warn("Audio deferred:", e);
+                }
+            }
+
+            setMuted(muteState) {
+                this.muted = muteState;
+                if (!this.ready) return;
+                Tone.Destination.mute = this.muted;
+                if (!this.muted && Tone.Transport.state !== "started") {
+                    Tone.Transport.start();
+                    this.loop.start(0);
+                }
+            }
+
+            playSparkle(note = "C6") {
+                if (!this.ready || this.muted) return;
+                try {
+                    const now = Tone.now();
+                    this.musicBox.triggerAttackRelease(note, "16n", now);
+                    this.musicBox.triggerAttackRelease("E6", "16n", now + 0.08);
+                    this.musicBox.triggerAttackRelease("G6", "8n", now + 0.16);
+                } catch (e) {}
+            }
+
+            playFireworkBoom() {
+                if (!this.ready || this.muted) return;
+                try {
+                    const now = Tone.now();
+                    this.noiseSynth.triggerAttackRelease("8n", now);
+                    ["C6", "G6", "E6"].forEach((n, i) => {
+                        this.musicBox.triggerAttackRelease(n, "32n", now + 0.05 + i * 0.05);
+                    });
+                } catch (e) {}
+            }
+        }
+
+        // ----------------------------------------------------------------------------
+        // 3. 主程式與 Three.js 3D 場景建構
+        // ----------------------------------------------------------------------------
+        window.onload = function () {
+            const container = document.getElementById("canvas-wrapper");
+            const soundEngine = new DisneySoundEngine();
+
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x7dd3fc);
+            scene.fog = new THREE.FogExp2(0x7dd3fc, 0.0075);
+
+            const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 300);
+
+            const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+            container.appendChild(renderer.domElement);
+
+            // 光源系統
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x166534, 0.45);
+            scene.add(hemiLight);
+
+            const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.3);
+            sunLight.position.set(24, 38, 22);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 5;
+            sunLight.shadow.camera.far = 110;
+            const d = 34;
+            sunLight.shadow.camera.left = -d;
+            sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d;
+            sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0005;
+            scene.add(sunLight);
+
+            const castleSpotlight = new THREE.PointLight(0xc084fc, 0, 28);
+            castleSpotlight.position.set(0, 8, 4);
+            scene.add(castleSpotlight);
+
+            // 東京迪士尼樂園基地與水道配置
+            const worldGroup = new THREE.Group();
+            scene.add(worldGroup);
+
+            const bayWater = new THREE.Mesh(
+                new THREE.BoxGeometry(170, 2, 170),
+                new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.22, metalness: 0.15 })
+            );
+            bayWater.position.y = -1.6;
+            worldGroup.add(bayWater);
+
+            const islandBase = new THREE.Mesh(
+                new THREE.CylinderGeometry(28, 30, 1.8, 48),
+                new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.82 })
+            );
+            islandBase.position.y = -0.9;
+            islandBase.receiveShadow = true;
+            worldGroup.add(islandBase);
+
+            const moatRing = new THREE.Mesh(
+                new THREE.RingGeometry(4.8, 6.8, 40),
+                new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15, metalness: 0.25, side: THREE.DoubleSide })
+            );
+            moatRing.rotation.x = -Math.PI / 2;
+            moatRing.position.set(0, 0.03, -1);
+            worldGroup.add(moatRing);
+
+            const plazaRing = new THREE.Mesh(
+                new THREE.RingGeometry(6.8, 10.6, 48),
+                new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.75, side: THREE.DoubleSide })
+            );
+            plazaRing.rotation.x = -Math.PI / 2;
+            plazaRing.position.set(0, 0.04, -1);
+            plazaRing.receiveShadow = true;
+            worldGroup.add(plazaRing);
+
+            // Partners 銅像廣場
+            const partnersMonument = new THREE.Group();
+            partnersMonument.position.set(0, 0, 5.2);
+            const pedBase = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.95, 1.15, 0.45, 16),
+                new THREE.MeshStandardMaterial({ color: 0xf8fafc })
+            );
+            pedBase.position.y = 0.22;
+            const bronzeMat = new THREE.MeshStandardMaterial({ color: 0x92400e, metalness: 0.75, roughness: 0.28 });
+            const waltStatue = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.95, 10), bronzeMat);
+            waltStatue.position.set(-0.2, 0.9, 0);
+            const mickeyStatue = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.58, 10), bronzeMat);
+            mickeyStatue.position.set(0.22, 0.72, 0);
+            partnersMonument.add(pedBase, waltStatue, mickeyStatue);
+            worldGroup.add(partnersMonument);
+
+            const spokeMat = new THREE.MeshStandardMaterial({ color: 0xfda4af, roughness: 0.8 });
+            [0, -1.25, -2.65, 1.35].forEach(ang => {
+                const path = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.06, 14), spokeMat);
+                path.position.set(Math.sin(ang) * 12, 0.03, -1 + Math.cos(ang) * 12);
+                path.rotation.y = ang;
+                path.receiveShadow = true;
+                worldGroup.add(path);
+            });
+
+            const americaRiver = new THREE.Mesh(
+                new THREE.RingGeometry(3.8, 6.2, 32),
+                new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.15, side: THREE.DoubleSide })
+            );
+            americaRiver.rotation.x = -Math.PI / 2;
+            americaRiver.position.set(-14, 0.04, 2);
+            worldGroup.add(americaRiver);
+
+            const tomSawyerIsland = new THREE.Mesh(
+                new THREE.CylinderGeometry(3.4, 3.8, 0.45, 18),
+                new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.9 })
+            );
+            tomSawyerIsland.position.set(-14, 0.22, 2);
+            worldGroup.add(tomSawyerIsland);
+
+            const interactiveObjects = [];
+            const nightLights = [];
+            const rotatingProps = [];
+
+            function registerInteractive(mesh, type, data) {
+                mesh.traverse(child => {
+                    if (child.isMesh) {
+                        child.userData = { type, data };
+                        interactiveObjects.push(child);
+                    }
+                });
+            }
+
+            // --- 核心地標：灰姑娘城堡 ---
+            const castleGroup = new THREE.Group();
+            castleGroup.position.set(0, 0, -1);
+
+            const castleWallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+            const castleStoneMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.65 });
+            const castleBlueRoofMat = new THREE.MeshStandardMaterial({
+                color: 0x1e40af,
+                emissive: 0x3b82f6,
+                emissiveIntensity: 0.25,
+                roughness: 0.22,
+                metalness: 0.2
+            });
+            const castleGoldMat = new THREE.MeshStandardMaterial({
+                color: 0xfacc15,
+                emissive: 0xf59e0b,
+                emissiveIntensity: 0.45,
+                metalness: 0.7,
+                roughness: 0.18
+            });
+            const stainedGlassMat = new THREE.MeshStandardMaterial({
+                color: 0x38bdf8,
+                emissive: 0x60a5fa,
+                emissiveIntensity: 0.6
+            });
+            nightLights.push(castleBlueRoofMat, castleGoldMat, stainedGlassMat);
+
+            const castleBase = new THREE.Mesh(new THREE.BoxGeometry(6.4, 2.2, 5.6), castleStoneMat);
+            castleBase.position.y = 1.1;
+            castleBase.castShadow = true;
+            castleBase.receiveShadow = true;
+            castleGroup.add(castleBase);
+
+            for (let bx = -2.8; bx <= 2.8; bx += 0.7) {
+                const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.32, 0.36), castleWallMat);
+                merlon.position.set(bx, 2.35, 2.75);
+                castleGroup.add(merlon);
+            }
+
+            const drawBridge = new THREE.Mesh(
+                new THREE.BoxGeometry(2.0, 0.24, 3.6),
+                new THREE.MeshStandardMaterial({ color: 0xe2e8f0 })
+            );
+            drawBridge.position.set(0, 0.2, 4.2);
+            const castleDoor = new THREE.Mesh(
+                new THREE.BoxGeometry(1.1, 1.4, 0.2),
+                new THREE.MeshStandardMaterial({ color: 0x451a03 })
+            );
+            castleDoor.position.set(0, 0.85, 2.82);
+            castleGroup.add(drawBridge, castleDoor);
+
+            const midKeep = new THREE.Mesh(new THREE.BoxGeometry(4.0, 3.5, 3.8), castleWallMat);
+            midKeep.position.y = 3.8;
+            midKeep.castShadow = true;
+            castleGroup.add(midKeep);
+
+            const castleClock = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.18, 20), castleGoldMat);
+            castleClock.rotation.x = Math.PI / 2;
+            castleClock.position.set(0, 4.3, 1.95);
+            castleGroup.add(castleClock);
+
+            [-1.1, 1.1].forEach(wx => {
+                const gothicWin = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.5, 0.15), stainedGlassMat);
+                gothicWin.position.set(wx, 3.7, 1.92);
+                castleGroup.add(gothicWin);
+            });
+
+            const mainSpireTower = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1.15, 4.8, 16), castleWallMat);
+            mainSpireTower.position.y = 7.6;
+            mainSpireTower.castShadow = true;
+            const mainGoldRing = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.1, 8, 20), castleGoldMat);
+            mainGoldRing.rotation.x = Math.PI / 2;
+            mainGoldRing.position.y = 9.9;
+            const mainSpireRoof = new THREE.Mesh(new THREE.ConeGeometry(1.1, 3.5, 16), castleBlueRoofMat);
+            mainSpireRoof.position.y = 11.6;
+            const mainTip = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 10), castleGoldMat);
+            mainTip.position.y = 13.45;
+            castleGroup.add(mainSpireTower, mainGoldRing, mainSpireRoof, mainTip);
+
+            [
+                { x: -2.6, z: 2.1, h: 3.6, r: 0.55 },
+                { x: 2.6, z: 2.1, h: 3.6, r: 0.55 },
+                { x: -2.8, z: -1.8, h: 4.5, r: 0.62 },
+                { x: 2.8, z: -1.8, h: 4.5, r: 0.62 },
+                { x: -1.45, z: 0.8, h: 6.2, r: 0.52 },
+                { x: 1.45, z: 0.8, h: 6.6, r: 0.52 },
+                { x: -1.6, z: -1.2, h: 5.4, r: 0.48 },
+                { x: 1.6, z: -1.2, h: 5.7, r: 0.48 }
+            ].forEach(tc => {
+                const tBody = new THREE.Mesh(new THREE.CylinderGeometry(tc.r * 0.85, tc.r, tc.h, 14), castleWallMat);
+                tBody.position.set(tc.x, tc.h / 2 + 1.2, tc.z);
+                tBody.castShadow = true;
+                const tGold = new THREE.Mesh(new THREE.TorusGeometry(tc.r * 0.9, 0.06, 6, 16), castleGoldMat);
+                tGold.rotation.x = Math.PI / 2;
+                tGold.position.set(tc.x, tc.h + 1.2, tc.z);
+                const tRoof = new THREE.Mesh(new THREE.ConeGeometry(tc.r * 1.18, 2.0, 14), castleBlueRoofMat);
+                tRoof.position.set(tc.x, tc.h + 2.2, tc.z);
+                const tTip = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), castleGoldMat);
+                tTip.position.set(tc.x, tc.h + 3.25, tc.z);
+                castleGroup.add(tBody, tGold, tRoof, tTip);
+            });
+
+            worldGroup.add(castleGroup);
+            registerInteractive(castleGroup, "landmark", TOUR_STOPS[4]);
+
+            // --- 園區 1：世界市集 & 東京迪士尼樂園大飯店 ---
+            const bazaarGroup = new THREE.Group();
+            bazaarGroup.position.set(0, 0, 14);
+
+            const shopColors = [0xfda4af, 0xfde68a, 0xbae6fd];
+            [-2.5, 2.5].forEach((sx, sideIdx) => {
+                for (let b = 0; b < 3; b++) {
+                    const bz = -2.2 + b * 2.2;
+                    const shop = new THREE.Mesh(
+                        new THREE.BoxGeometry(1.9, 2.4, 2.0),
+                        new THREE.MeshStandardMaterial({ color: shopColors[(sideIdx + b) % 3], roughness: 0.55 })
+                    );
+                    shop.position.set(sx, 1.2, bz);
+                    shop.castShadow = true;
+                    bazaarGroup.add(shop);
+
+                    const gable = new THREE.Mesh(
+                        new THREE.ConeGeometry(1.1, 0.8, 4),
+                        new THREE.MeshStandardMaterial({ color: 0xf8fafc })
+                    );
+                    gable.rotation.y = Math.PI / 4;
+                    gable.position.set(sx, 2.8, bz);
+                    bazaarGroup.add(gable);
+
+                    const winGlow = new THREE.Mesh(
+                        new THREE.BoxGeometry(1.96, 0.8, 1.45),
+                        new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 0.45 })
+                    );
+                    nightLights.push(winGlow.material);
+                    winGlow.position.set(sx, 0.78, bz);
+                    bazaarGroup.add(winGlow);
+                }
+            });
+
+            const glassMat = new THREE.MeshStandardMaterial({
+                color: 0xe0f2fe,
+                transparent: true,
+                opacity: 0.58,
+                roughness: 0.1
+            });
+            const glassCanopyMain = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.75, 1.75, 6.8, 16, 1, false, 0, Math.PI),
+                glassMat
+            );
+            glassCanopyMain.rotation.z = Math.PI / 2;
+            glassCanopyMain.rotation.y = Math.PI / 2;
+            glassCanopyMain.position.set(0, 2.45, 0);
+
+            const glassCanopyCross = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.45, 1.45, 6.6, 16, 1, false, 0, Math.PI),
+                glassMat
+            );
+            glassCanopyCross.rotation.z = Math.PI / 2;
+            glassCanopyCross.position.set(0, 2.45, 0);
+            bazaarGroup.add(glassCanopyMain, glassCanopyCross);
+
+            for (let ribZ = -3.0; ribZ <= 3.0; ribZ += 1.5) {
+                const archRib = new THREE.Mesh(
+                    new THREE.TorusGeometry(1.77, 0.05, 6, 16, Math.PI),
+                    new THREE.MeshStandardMaterial({ color: 0xffffff })
+                );
+                archRib.position.set(0, 2.45, ribZ);
+                bazaarGroup.add(archRib);
+            }
+
+            const flowerBed = new THREE.Group();
+            flowerBed.position.set(0, 0.18, 5.2);
+            const faceDisc = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.4, 1.55, 0.35, 20),
+                new THREE.MeshStandardMaterial({ color: 0xf43f5e })
+            );
+            const earL = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.8, 0.9, 0.35, 16),
+                new THREE.MeshStandardMaterial({ color: 0xfacc15 })
+            );
+            earL.position.set(-1.25, 0, -1.2);
+            const earR = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.8, 0.9, 0.35, 16),
+                new THREE.MeshStandardMaterial({ color: 0xfacc15 })
+            );
+            earR.position.set(1.25, 0, -1.2);
+            const mickeyNose = new THREE.Mesh(
+                new THREE.SphereGeometry(0.24, 10, 10),
+                new THREE.MeshStandardMaterial({ color: 0x1e293b })
+            );
+            mickeyNose.position.set(0, 0.25, 0.2);
+            flowerBed.add(faceDisc, earL, earR, mickeyNose);
+            bazaarGroup.add(flowerBed);
+
+            const tdHotel = new THREE.Group();
+            tdHotel.position.set(0, 0, 9.5);
+            const hotelWall = new THREE.Mesh(
+                new THREE.BoxGeometry(8.5, 3.4, 2.4),
+                new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.5 })
+            );
+            hotelWall.position.y = 1.7;
+            hotelWall.castShadow = true;
+            tdHotel.add(hotelWall);
+
+            [-3.4, 3.4].forEach(hx => {
+                const hTower = new THREE.Mesh(
+                    new THREE.BoxGeometry(1.6, 4.6, 2.6),
+                    new THREE.MeshStandardMaterial({ color: 0xfde68a })
+                );
+                hTower.position.set(hx, 2.3, 0);
+                const hRoof = new THREE.Mesh(
+                    new THREE.ConeGeometry(1.35, 2.2, 4),
+                    new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.35 })
+                );
+                hRoof.rotation.y = Math.PI / 4;
+                hRoof.position.set(hx, 5.7, 0);
+                tdHotel.add(hTower, hRoof);
+            });
+            bazaarGroup.add(tdHotel);
+
+            worldGroup.add(bazaarGroup);
+            registerInteractive(bazaarGroup, "landmark", TOUR_STOPS[0]);
+
+            // --- 園區 2：西部樂園 ---
+            const westernGroup = new THREE.Group();
+            westernGroup.position.set(-14, 0, 2);
+
+            const redRockMat = new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.88, flatShading: true });
+            const strataRockMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.9, flatShading: true });
+            [
+                { x: -2.2, z: -3.8, r: 3.4, h: 7.2, mat: redRockMat },
+                { x: -4.4, z: -2.0, r: 2.6, h: 5.4, mat: strataRockMat },
+                { x: -0.3, z: -4.8, r: 2.5, h: 5.0, mat: redRockMat },
+                { x: -2.5, z: -1.8, r: 2.2, h: 3.8, mat: strataRockMat }
+            ].forEach(rp => {
+                const peak = new THREE.Mesh(new THREE.ConeGeometry(rp.r, rp.h, 7), rp.mat);
+                peak.position.set(rp.x, rp.h / 2, rp.z);
+                peak.castShadow = true;
+                westernGroup.add(peak);
+            });
+
+            const mineTrack = new THREE.Mesh(
+                new THREE.TorusGeometry(3.2, 0.14, 6, 28),
+                new THREE.MeshStandardMaterial({ color: 0x78350f })
+            );
+            mineTrack.rotation.x = Math.PI / 2 - 0.25;
+            mineTrack.position.set(-2.2, 2.4, -3.4);
+            westernGroup.add(mineTrack);
+
+            const mineCart = new THREE.Mesh(
+                new THREE.BoxGeometry(0.45, 0.3, 0.8),
+                new THREE.MeshStandardMaterial({ color: 0xfacc15 })
+            );
+            westernGroup.add(mineCart);
+
+            const riverboat = new THREE.Group();
+            const hull = new THREE.Mesh(
+                new THREE.BoxGeometry(1.7, 0.65, 3.8),
+                new THREE.MeshStandardMaterial({ color: 0xffffff })
+            );
+            hull.position.y = 0.32;
+            const deck2 = new THREE.Mesh(
+                new THREE.BoxGeometry(1.4, 0.55, 3.1),
+                new THREE.MeshStandardMaterial({ color: 0xfef3c7 })
+            );
+            deck2.position.y = 0.9;
+            const deck3 = new THREE.Mesh(
+                new THREE.BoxGeometry(1.0, 0.45, 2.2),
+                new THREE.MeshStandardMaterial({ color: 0xffffff })
+            );
+            deck3.position.y = 1.4;
+            [-0.28, 0.28].forEach(sx => {
+                const stack = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.11, 0.13, 1.15, 8),
+                    new THREE.MeshStandardMaterial({ color: 0x1e293b })
+                );
+                stack.position.set(sx, 1.95, 0.5);
+                riverboat.add(stack);
+            });
+            const paddleWheel = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.48, 0.48, 1.3, 12),
+                new THREE.MeshStandardMaterial({ color: 0xe11d48 })
+            );
+            paddleWheel.rotation.z = Math.PI / 2;
+            paddleWheel.position.set(0, 0.48, -1.95);
+            riverboat.add(hull, deck2, deck3, paddleWheel);
+            westernGroup.add(riverboat);
+
+            worldGroup.add(westernGroup);
+            registerInteractive(westernGroup, "landmark", TOUR_STOPS[1]);
+
+            // --- 園區 3：夢幻樂園 ---
+            const fantasyGroup = new THREE.Group();
+            fantasyGroup.position.set(-5, 0, -13);
+
+            const pinkCastleMat = new THREE.MeshStandardMaterial({ color: 0xf9a8d4, roughness: 0.42 });
+            const purpleRoofMat = new THREE.MeshStandardMaterial({ color: 0x6b21a8, roughness: 0.32 });
+            const beastHill = new THREE.Mesh(
+                new THREE.ConeGeometry(3.6, 1.6, 9),
+                new THREE.MeshStandardMaterial({ color: 0x4d7c0f, flatShading: true })
+            );
+            beastHill.position.set(-2.8, 0.8, -1.8);
+            const beastBody = new THREE.Mesh(new THREE.BoxGeometry(3.8, 3.0, 3.0), pinkCastleMat);
+            beastBody.position.set(-2.8, 2.2, -1.8);
+            beastBody.castShadow = true;
+            const beastBridge = new THREE.Mesh(
+                new THREE.BoxGeometry(1.1, 0.25, 2.6),
+                new THREE.MeshStandardMaterial({ color: 0xd6d3d1 })
+            );
+            beastBridge.position.set(-2.8, 0.4, 0.5);
+            beastBridge.rotation.x = -0.22;
+            fantasyGroup.add(beastHill, beastBody, beastBridge);
+
+            [[-4.1, -2.6, 4.5], [-1.5, -2.6, 4.3], [-2.8, -0.7, 5.6], [-2.8, -2.8, 6.2]].forEach(([bx, bz, bh]) => {
+                const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.68, bh, 14), pinkCastleMat);
+                tower.position.set(bx, bh / 2 + 0.7, bz);
+                const roof = new THREE.Mesh(new THREE.ConeGeometry(0.78, 1.8, 14), purpleRoofMat);
+                roof.position.set(bx, bh + 1.6, bz);
+                fantasyGroup.add(tower, roof);
+            });
+
+            const smallWorldFacade = new THREE.Group();
+            smallWorldFacade.position.set(2.4, 0, -3.6);
+            const swColors = [0xfde047, 0xfda4af, 0x93c5fd, 0xa7f3d0, 0xe9d5ff];
+            for (let s = 0; s < 5; s++) {
+                const panel = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.95, 2.4 + (s % 2) * 0.5, 0.6),
+                    new THREE.MeshStandardMaterial({ color: swColors[s] })
+                );
+                panel.position.set(-1.9 + s * 0.95, 1.2, 0);
+                smallWorldFacade.add(panel);
+            }
+            const swClockTower = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.65, 0.65, 3.8, 16),
+                new THREE.MeshStandardMaterial({ color: 0xffffff })
+            );
+            swClockTower.position.set(0, 1.9, 0.25);
+            const swGoldFace = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.52, 0.52, 0.12, 16),
+                castleGoldMat
+            );
+            swGoldFace.rotation.x = Math.PI / 2;
+            swGoldFace.position.set(0, 2.7, 0.88);
+            smallWorldFacade.add(swClockTower, swGoldFace);
+            fantasyGroup.add(smallWorldFacade);
+
+            const dumboRide = new THREE.Group();
+            dumboRide.position.set(2.8, 0, 1.2);
+            const dumboBase = new THREE.Mesh(
+                new THREE.CylinderGeometry(2.4, 2.6, 0.3, 20),
+                new THREE.MeshStandardMaterial({ color: 0x38bdf8 })
+            );
+            dumboBase.position.y = 0.15;
+            const dumboCenterPillar = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.45, 0.6, 2.4, 14),
+                new THREE.MeshStandardMaterial({ color: 0xfacc15 })
+            );
+            dumboCenterPillar.position.y = 1.35;
+            dumboRide.add(dumboBase, dumboCenterPillar);
+
+            const dumboSpinner = new THREE.Group();
+            dumboSpinner.position.y = 1.8;
+            const dumboElephants = [];
+            for (let dIdx = 0; dIdx < 6; dIdx++) {
+                const ang = (dIdx * Math.PI * 2) / 6;
+                const arm = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.12, 0.12, 1.9),
+                    new THREE.MeshStandardMaterial({ color: 0xf43f5e })
+                );
+                arm.position.set(Math.sin(ang) * 0.95, 0, Math.cos(ang) * 0.95);
+                arm.rotation.y = ang;
+                const elephant = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.36, 10, 10),
+                    new THREE.MeshStandardMaterial({ color: dIdx % 2 === 0 ? 0x93c5fd : 0xfda4af })
+                );
+                elephant.position.set(Math.sin(ang) * 1.9, 0, Math.cos(ang) * 1.9);
+                dumboSpinner.add(arm, elephant);
+                dumboElephants.push({ mesh: elephant, offset: dIdx * 1.1 });
+            }
+            dumboRide.add(dumboSpinner);
+            fantasyGroup.add(dumboRide);
+
+            worldGroup.add(fantasyGroup);
+            registerInteractive(fantasyGroup, "landmark", TOUR_STOPS[2]);
+
+            // --- 園區 4：明日樂園 ---
+            const tomorrowGroup = new THREE.Group();
+            tomorrowGroup.position.set(14, 0, -3);
+
+            const spaceDomeMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                roughness: 0.25,
+                metalness: 0.15,
+                flatShading: true
+            });
+            const spaceMountain = new THREE.Mesh(
+                new THREE.ConeGeometry(4.8, 5.6, 28),
+                spaceDomeMat
+            );
+            spaceMountain.position.set(0, 2.8, -1.5);
+            spaceMountain.castShadow = true;
+            tomorrowGroup.add(spaceMountain);
+
+            for (let r = 0; r < 12; r++) {
+                const rAng = (r * Math.PI * 2) / 12;
+                const rib = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.18, 4.4, 0.55),
+                    spaceDomeMat
+                );
+                rib.position.set(Math.cos(rAng) * 3.8, 2.0, -1.5 + Math.sin(rAng) * 3.8);
+                rib.rotation.y = -rAng;
+                rib.rotation.z = 0.45;
+                tomorrowGroup.add(rib);
+            }
+
+            const starToursHall = new THREE.Mesh(
+                new THREE.BoxGeometry(3.2, 2.1, 2.8),
+                new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3 })
+            );
+            starToursHall.position.set(3.4, 1.05, 3.2);
+            const radarDish = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.7, 0.15, 0.45, 14),
+                new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.5 })
+            );
+            radarDish.position.set(3.4, 2.45, 3.2);
+            radarDish.rotation.z = 0.35;
+            tomorrowGroup.add(starToursHall, radarDish);
+            rotatingProps.push(radarDish);
+
+            const neonRing = new THREE.Mesh(
+                new THREE.TorusGeometry(3.5, 0.15, 8, 32),
+                new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.65 })
+            );
+            nightLights.push(neonRing.material);
+            neonRing.rotation.x = Math.PI / 2;
+            neonRing.position.set(0, 1.8, -1.5);
+            tomorrowGroup.add(neonRing);
+
+            const sciFiTrack = new THREE.Mesh(
+                new THREE.TorusGeometry(3.4, 0.12, 8, 32),
+                new THREE.MeshStandardMaterial({ color: 0x6366f1, emissive: 0x818cf8, emissiveIntensity: 0.45 })
+            );
+            nightLights.push(sciFiTrack.material);
+            sciFiTrack.rotation.x = Math.PI / 2;
+            sciFiTrack.position.set(-1.5, 2.4, 3.6);
+            tomorrowGroup.add(sciFiTrack);
+
+            const spaceCoaster = new THREE.Mesh(
+                new THREE.BoxGeometry(0.55, 0.35, 1.3),
+                new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xfb7185, emissiveIntensity: 0.7 })
+            );
+            tomorrowGroup.add(spaceCoaster);
+
+            worldGroup.add(tomorrowGroup);
+            registerInteractive(tomorrowGroup, "landmark", TOUR_STOPS[3]);
+
+            // 綠樹與街燈
+            [[-5, 9], [5, 9], [-9, 7], [9, 7], [-11, -5], [8, -9], [11, 5], [-1, -18], [5, -15], [-17, -6]].forEach(([tx, tz]) => {
+                const tree = new THREE.Group();
+                const trunk = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.14, 0.22, 0.85, 6),
+                    new THREE.MeshStandardMaterial({ color: 0x78350f })
+                );
+                trunk.position.y = 0.42;
+                const crown = new THREE.Mesh(
+                    new THREE.DodecahedronGeometry(0.75, 0),
+                    new THREE.MeshStandardMaterial({ color: 0x16a34a, flatShading: true })
+                );
+                crown.position.y = 1.25;
+                crown.castShadow = true;
+                tree.add(trunk, crown);
+                tree.position.set(tx, 0, tz);
+                worldGroup.add(tree);
+            });
+
+            for (let l = 0; l < 8; l++) {
+                const lAng = (l * Math.PI * 2) / 8 + 0.2;
+                const lampPost = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.05, 0.08, 1.6, 6),
+                    new THREE.MeshStandardMaterial({ color: 0x1e293b })
+                );
+                lampPost.position.set(Math.cos(lAng) * 9.6, 0.8, -1 + Math.sin(lAng) * 9.6);
+                const lampBulb = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.16, 8, 8),
+                    new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 0.4 })
+                );
+                nightLights.push(lampBulb.material);
+                lampBulb.position.set(Math.cos(lAng) * 9.6, 1.68, -1 + Math.sin(lAng) * 9.6);
+                worldGroup.add(lampPost, lampBulb);
+            }
+
+            // 單軌電車、蒸氣火車與花車
+            const monorailTrack = new THREE.Mesh(
+                new THREE.TorusGeometry(25.2, 0.16, 8, 64),
+                new THREE.MeshStandardMaterial({ color: 0xe2e8f0 })
+            );
+            monorailTrack.rotation.x = Math.PI / 2;
+            monorailTrack.position.y = 2.6;
+            worldGroup.add(monorailTrack);
+
+            const monorailTrain = new THREE.Group();
+            const monoBody = new THREE.Mesh(
+                new THREE.BoxGeometry(0.85, 0.75, 4.4),
+                new THREE.MeshStandardMaterial({ color: 0xffffff })
+            );
+            const monoStripe = new THREE.Mesh(
+                new THREE.BoxGeometry(0.88, 0.2, 4.42),
+                new THREE.MeshStandardMaterial({ color: 0x38bdf8 })
+            );
+            monorailTrain.add(monoBody, monoStripe);
+            worldGroup.add(monorailTrain);
+
+            const railTrack = new THREE.Mesh(
+                new THREE.TorusGeometry(22.5, 0.14, 6, 64),
+                new THREE.MeshStandardMaterial({ color: 0x78350f })
+            );
+            railTrack.rotation.x = Math.PI / 2;
+            railTrack.position.y = 0.08;
+            worldGroup.add(railTrack);
+
+            const disneyTrain = new THREE.Group();
+            const loco = new THREE.Mesh(
+                new THREE.BoxGeometry(0.85, 0.85, 1.8),
+                new THREE.MeshStandardMaterial({ color: 0xe11d48 })
+            );
+            loco.position.y = 0.5;
+            const chimney = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.18, 0.12, 0.55, 8),
+                new THREE.MeshStandardMaterial({ color: 0x1e293b })
+            );
+            chimney.position.set(0, 1.1, 0.55);
+            const coach = new THREE.Mesh(
+                new THREE.BoxGeometry(0.8, 0.75, 1.6),
+                new THREE.MeshStandardMaterial({ color: 0xfacc15 })
+            );
+            coach.position.set(0, 0.45, -2.0);
+            disneyTrain.add(loco, chimney, coach);
+            worldGroup.add(disneyTrain);
+
+            const paradeFloats = [];
+            [0xf472b6, 0x38bdf8, 0xfacc15].forEach((fc, idx) => {
+                const fl = new THREE.Group();
+                const base = new THREE.Mesh(
+                    new THREE.BoxGeometry(1.1, 0.55, 1.8),
+                    new THREE.MeshStandardMaterial({ color: fc, emissive: fc, emissiveIntensity: 0.3 })
+                );
+                nightLights.push(base.material);
+                base.position.y = 0.35;
+                const crown = new THREE.Mesh(
+                    new THREE.OctahedronGeometry(0.55, 0),
+                    new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfef08a, emissiveIntensity: 0.45 })
+                );
+                nightLights.push(crown.material);
+                crown.position.y = 1.05;
+                fl.add(base, crown);
+                worldGroup.add(fl);
+                paradeFloats.push({ group: fl, offset: idx * 0.36 });
+            });
+
+            // 可互動 3D 遊客人物群
+            const npcCharacters = [];
+            [
+                { name: "小美 (米妮髮箍女孩)", quote: "「世界市集的玻璃拱頂太夢幻了，先去買爆米花桶吧！」", color: 0xf43f5e, home: new THREE.Vector3(0, 0, 10.2), radius: 1.0 },
+                { name: "阿凱 (西部牛仔迷)", quote: "「巨雷山礦車超刺激！待會還要搭馬克吐溫號遊美國河！」", color: 0xd97706, home: new THREE.Vector3(-8.2, 0, 7.2), radius: 1.0 },
+                { name: "莉莉 (公主城堡粉絲)", quote: "「《美女與野獸》粉色城堡加上旋轉小飛象，像走進童話書！」", color: 0xec4899, home: new THREE.Vector3(-3.2, 0, -9.8), radius: 1.1 },
+                { name: "小宇 (星際探險家)", quote: "「太空山的白色尖頂超酷，晚上的霓虹光環很有未來感！」", color: 0x0ea5e9, home: new THREE.Vector3(10.5, 0, 1.5), radius: 1.1 },
+                { name: "晴晴 (煙火攝影師)", quote: "「在灰姑娘城堡正前方卡位，準備迎接晚上的璀璨煙火秀！」", color: 0x8b5cf6, home: new THREE.Vector3(2.2, 0, 7.6), radius: 1.0 }
+            ].forEach((cfg, idx) => {
+                const guest = new THREE.Group();
+                guest.position.copy(cfg.home);
+
+                const body = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.22, 0.28, 0.65, 10),
+                    new THREE.MeshStandardMaterial({ color: cfg.color })
+                );
+                body.position.y = 0.62;
+                body.castShadow = true;
+
+                const head = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.24, 12, 12),
+                    new THREE.MeshStandardMaterial({ color: 0xfed7aa })
+                );
+                head.position.y = 1.15;
+
+                const earMat = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+                const mEarL = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.05, 12), earMat);
+                mEarL.rotation.x = Math.PI / 2;
+                mEarL.position.set(-0.2, 1.42, 0);
+                const mEarR = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.05, 12), earMat);
+                mEarR.rotation.x = Math.PI / 2;
+                mEarR.position.set(0.2, 1.42, 0);
+
+                const balloon = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.26, 10, 10),
+                    new THREE.MeshStandardMaterial({ color: idx % 2 === 0 ? 0xfacc15 : 0x38bdf8, roughness: 0.2 })
+                );
+                balloon.position.set(0.38, 1.85, 0);
+
+                const armR = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.12, 0.45, 0.12),
+                    new THREE.MeshStandardMaterial({ color: cfg.color })
+                );
+                armR.position.set(0.3, 0.72, 0);
+
+                guest.add(body, head, mEarL, mEarR, balloon, armR);
+                worldGroup.add(guest);
+
+                const npcObj = { group: guest, armR, config: cfg, phase: idx * 1.4, jumpTimer: 0 };
+                npcCharacters.push(npcObj);
+                registerInteractive(guest, "npc", npcObj);
+            });
+
+            // 夜間城堡煙火秀粒子系統
+            const fireworkParticles = [];
+            const fwPalette = [0xf43f5e, 0xfacc15, 0x38bdf8, 0xc084fc, 0x4ade80, 0xfb923c];
+
+            function spawnFireworkBurst(x = 0, y = 16, z = -2) {
+                const color = fwPalette[Math.floor(Math.random() * fwPalette.length)];
+                const mat = new THREE.MeshBasicMaterial({ color });
+                for (let i = 0; i < 28; i++) {
+                    const pMesh = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 6), mat);
+                    pMesh.position.set(x, y, z);
+                    const theta = Math.random() * Math.PI * 2;
+                    const phi = Math.acos(2 * Math.random() - 1);
+                    const speed = 3.5 + Math.random() * 4.5;
+                    const vel = new THREE.Vector3(
+                        Math.sin(phi) * Math.cos(theta) * speed,
+                        Math.cos(phi) * speed,
+                        Math.sin(phi) * Math.sin(theta) * speed
+                    );
+                    worldGroup.add(pMesh);
+                    fireworkParticles.push({ mesh: pMesh, vel, life: 1.4 });
+                }
+                soundEngine.playFireworkBoom();
+            }
+
+            // 鏡頭控制與 RWD 響應式視角調整
+            const initialView = getResponsivePanoramaView();
+            let currentTarget = initialView.target.clone();
+            let desiredTarget = initialView.target.clone();
+            let spherical = { ...initialView.spherical };
+            let desiredSpherical = { ...initialView.spherical };
+
+            let isAutoTour = true;
+            let currentHour = 9.0;
+            let activeZoneIndex = 0;
+
+            function updateCameraTransform() {
+                spherical.phi = Math.max(0.28, Math.min(Math.PI / 2 - 0.08, spherical.phi));
+                spherical.radius = Math.max(12, Math.min(86, spherical.radius));
+
+                const sinPhiRadius = spherical.radius * Math.sin(spherical.phi);
+                camera.position.x = currentTarget.x + sinPhiRadius * Math.sin(spherical.theta);
+                camera.position.y = currentTarget.y + spherical.radius * Math.cos(spherical.phi);
+                camera.position.z = currentTarget.z + sinPhiRadius * Math.cos(spherical.theta);
+                camera.lookAt(currentTarget);
+            }
+
+            const infoCard = document.getElementById("info-card");
+            let isCardVisible = true;
+
+            function showInfoCard() {
+                isCardVisible = true;
+                infoCard.style.opacity = "1";
+                infoCard.style.transform = "translateY(0)";
+                infoCard.style.pointerEvents = "auto";
+            }
+
+            function hideInfoCard() {
+                isCardVisible = false;
+                infoCard.style.opacity = "0";
+                infoCard.style.transform = "translateY(-8px)";
+                infoCard.style.pointerEvents = "none";
+            }
+
+            function focusOnZone(idx, pauseAuto = false) {
+                const stop = TOUR_STOPS[idx];
+                if (!stop) return;
+                activeZoneIndex = idx;
+                if (pauseAuto) setAutoTour(false);
+
+                const portraitZoomAdjust = window.innerHeight > window.innerWidth ? 5 : 0;
+                desiredTarget.copy(stop.pos);
+                desiredSpherical = {
+                    radius: stop.radius + portraitZoomAdjust,
+                    theta: stop.theta,
+                    phi: stop.phi
+                };
+
+                document.getElementById("card-tag").textContent = stop.tag;
+                document.getElementById("card-title").textContent = stop.title;
+                document.getElementById("card-desc").textContent = stop.desc;
+                showInfoCard();
+
+                document.querySelectorAll(".zone-btn").forEach((btn, i) => {
+                    btn.classList.toggle("active-zone", i === idx);
+                });
+
+                soundEngine.playSparkle(stop.note);
+            }
+
+            function resetToPanorama() {
+                setAutoTour(false);
+                const pano = getResponsivePanoramaView();
+                desiredTarget.copy(pano.target);
+                desiredSpherical = { ...pano.spherical };
+                soundEngine.playSparkle("G5");
+            }
+
+            // 桌面滑鼠與手機觸控手勢
+            let isDragging = false;
+            let prevPointer = { x: 0, y: 0 };
+            let pointerDownPos = { x: 0, y: 0 };
+            let initialPinchDist = null;
+            let initialPinchRadius = null;
+            const domElem = renderer.domElement;
+
+            domElem.addEventListener("mousedown", (e) => {
+                isDragging = true;
+                prevPointer = { x: e.clientX, y: e.clientY };
+                pointerDownPos = { x: e.clientX, y: e.clientY };
+            });
+
+            window.addEventListener("mousemove", (e) => {
+                if (!isDragging) return;
+                setAutoTour(false);
+                const dx = e.clientX - prevPointer.x;
+                const dy = e.clientY - prevPointer.y;
+                desiredSpherical.theta -= dx * 0.0065;
+                desiredSpherical.phi -= dy * 0.0065;
+                prevPointer = { x: e.clientX, y: e.clientY };
+            });
+
+            window.addEventListener("mouseup", (e) => {
+                if (isDragging) {
+                    const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+                    if (dist < 6) handleCanvasTap(e.clientX, e.clientY);
+                }
+                isDragging = false;
+            });
+
+            domElem.addEventListener("wheel", (e) => {
+                e.preventDefault();
+                setAutoTour(false);
+                desiredSpherical.radius += e.deltaY * 0.025;
+                desiredSpherical.radius = Math.max(12, Math.min(86, desiredSpherical.radius));
+            }, { passive: false });
+
+            domElem.addEventListener("touchstart", (e) => {
+                if (e.touches.length === 1) {
+                    isDragging = true;
+                    prevPointer = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                    pointerDownPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                    initialPinchDist = null;
+                } else if (e.touches.length === 2) {
+                    isDragging = false;
+                    setAutoTour(false);
+                    initialPinchDist = Math.hypot(
+                        e.touches[0].clientX - e.touches[1].clientX,
+                        e.touches[0].clientY - e.touches[1].clientY
+                    );
+                    initialPinchRadius = desiredSpherical.radius;
+                }
+            }, { passive: false });
+
+            domElem.addEventListener("touchmove", (e) => {
+                e.preventDefault();
+                if (e.touches.length === 1 && isDragging) {
+                    setAutoTour(false);
+                    const dx = e.touches[0].clientX - prevPointer.x;
+                    const dy = e.touches[0].clientY - prevPointer.y;
+                    desiredSpherical.theta -= dx * 0.008;
+                    desiredSpherical.phi -= dy * 0.008;
+                    prevPointer = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                } else if (e.touches.length === 2 && initialPinchDist) {
+                    const currentDist = Math.hypot(
+                        e.touches[0].clientX - e.touches[1].clientX,
+                        e.touches[0].clientY - e.touches[1].clientY
+                    );
+                    const scale = initialPinchDist / Math.max(10, currentDist);
+                    desiredSpherical.radius = Math.max(12, Math.min(86, initialPinchRadius * scale));
+                }
+            }, { passive: false });
+
+            domElem.addEventListener("touchend", (e) => {
+                if (isDragging && e.changedTouches.length === 1) {
+                    const t = e.changedTouches[0];
+                    const dist = Math.hypot(t.clientX - pointerDownPos.x, t.clientY - pointerDownPos.y);
+                    if (dist < 10) handleCanvasTap(t.clientX, t.clientY);
+                }
+                if (e.touches.length === 0) {
+                    isDragging = false;
+                    initialPinchDist = null;
+                }
+            });
+
+            // Raycaster 點擊互動
+            const raycaster = new THREE.Raycaster();
+            const mouseNDC = new THREE.Vector2();
+
+            function triggerNpcInteraction(npcObj) {
+                npcObj.jumpTimer = 1.4;
+                soundEngine.playSparkle("A5");
+                document.getElementById("card-tag").textContent = "🎈 樂園遊客互動";
+                document.getElementById("card-title").textContent = npcObj.config.name;
+                document.getElementById("card-desc").textContent = npcObj.config.quote;
+                showInfoCard();
+            }
+
+            function handleCanvasTap(clientX, clientY) {
+                mouseNDC.x = (clientX / window.innerWidth) * 2 - 1;
+                mouseNDC.y = -(clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(mouseNDC, camera);
+                const hits = raycaster.intersectObjects(interactiveObjects, false);
+                if (hits.length > 0) {
+                    const { type, data } = hits[0].object.userData;
+                    if (type === "landmark") {
+                        currentHour = data.time;
+                        document.getElementById("time-slider").value = currentHour;
+                        focusOnZone(data.id, true);
+                    } else if (type === "npc") {
+                        setAutoTour(false);
+                        desiredTarget.copy(data.group.position);
+                        desiredSpherical.radius = 16;
+                        triggerNpcInteraction(data);
+                    }
+                }
+            }
+
+            // 日夜光影與時間軸
+            const timeDisplay = document.getElementById("time-display");
+            const phaseDisplay = document.getElementById("phase-display");
+            const parkStatusBadge = document.getElementById("park-status-badge");
+            const timeSlider = document.getElementById("time-slider");
+
+            function updateDayNightCycle(hour) {
+                const h = Math.floor(hour);
+                const m = Math.floor((hour - h) * 60);
+                const ampm = h >= 12 ? "PM" : "AM";
+                const h12 = h > 12 ? h - 12 : h;
+                timeDisplay.textContent = `${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${ampm}`;
+
+                const dayProgress = (hour - 6) / 13;
+                const sunAngle = dayProgress * Math.PI;
+                sunLight.position.set(Math.cos(sunAngle) * 35, Math.sin(sunAngle) * 38, 16);
+
+                let skyColor = new THREE.Color();
+                let sunColor = new THREE.Color();
+                let sunIntensity = 1.25;
+                let nightEmissive = 0.2;
+                let spotPower = 0;
+
+                if (hour < 12.5) {
+                    skyColor.setHex(0x7dd3fc);
+                    sunColor.setHex(0xfffbeb);
+                    sunIntensity = 1.3;
+                    phaseDisplay.textContent = "晨光開園歡樂";
+                    parkStatusBadge.textContent = "✨ 開園";
+                } else if (hour < 16.5) {
+                    skyColor.setHex(0x38bdf8);
+                    sunColor.setHex(0xffffff);
+                    sunIntensity = 1.35;
+                    phaseDisplay.textContent = "日間花車大遊行";
+                    parkStatusBadge.textContent = "🎶 遊行";
+                } else if (hour < 19.0) {
+                    skyColor.setHex(0xfb7185);
+                    sunColor.setHex(0xfdba74);
+                    sunIntensity = 1.05;
+                    nightEmissive = 0.55;
+                    phaseDisplay.textContent = "魔幻黃昏時刻";
+                    parkStatusBadge.textContent = "🌇 夕陽";
+                } else {
+                    skyColor.setHex(0x090d16);
+                    sunColor.setHex(0x818cf8);
+                    sunIntensity = 0.35;
+                    nightEmissive = 1.35;
+                    spotPower = 2.4;
+                    phaseDisplay.textContent = "城堡光雕與煙火秀";
+                    parkStatusBadge.textContent = "🎆 煙火";
+                }
+
+                scene.background.lerp(skyColor, 0.15);
+                scene.fog.color.copy(scene.background);
+                sunLight.color.lerp(sunColor, 0.15);
+                sunLight.intensity = sunIntensity;
+                castleSpotlight.intensity = spotPower;
+                ambientLight.intensity = hour >= 19.0 ? 0.32 : 0.62;
+
+                nightLights.forEach(mat => {
+                    mat.emissiveIntensity = nightEmissive;
+                });
+            }
+
+            // UI 按鈕綁定
+            const btnAutoTour = document.getElementById("btn-auto-tour");
+            const autoIcon = document.getElementById("auto-icon");
+            const autoText = document.getElementById("auto-text");
+
+            function setAutoTour(state) {
+                isAutoTour = state;
+                autoIcon.textContent = isAutoTour ? "⏸" : "▶";
+                autoText.textContent = isAutoTour ? "自動導覽" : "繼續導覽";
+            }
+
+            btnAutoTour.addEventListener("click", () => setAutoTour(!isAutoTour));
+            document.getElementById("btn-panorama").addEventListener("click", resetToPanorama);
+
+            document.getElementById("btn-fireworks").addEventListener("click", () => {
+                spawnFireworkBurst((Math.random() - 0.5) * 6, 15 + Math.random() * 4, -2 + (Math.random() - 0.5) * 4);
+                setTimeout(() => spawnFireworkBurst((Math.random() - 0.5) * 8, 17, -1), 350);
+            });
+
+            const btnAudio = document.getElementById("btn-audio");
+            btnAudio.addEventListener("click", async () => {
+                await soundEngine.init();
+                const nextMute = !soundEngine.muted;
+                soundEngine.setMuted(nextMute);
+                btnAudio.textContent = nextMute ? "🔇" : "🔊";
+            });
+
+            document.getElementById("btn-close-card").addEventListener("click", hideInfoCard);
+            document.getElementById("btn-toggle-card-mobile").addEventListener("click", () => {
+                if (isCardVisible) hideInfoCard();
+                else showInfoCard();
+            });
+
+            document.getElementById("btn-interact-npc").addEventListener("click", () => {
+                const targetNpc = npcCharacters[activeZoneIndex % npcCharacters.length];
+                triggerNpcInteraction(targetNpc);
+            });
+
+            timeSlider.addEventListener("input", (e) => {
+                setAutoTour(false);
+                currentHour = parseFloat(e.target.value);
+                let closestIdx = 0;
+                let minDiff = 99;
+                TOUR_STOPS.forEach((s, idx) => {
+                    const diff = Math.abs(s.time - currentHour);
+                    if (diff < minDiff) {
+                        minDiff = diff;
+                        closestIdx = idx;
+                    }
+                });
+                if (closestIdx !== activeZoneIndex) focusOnZone(closestIdx, false);
+            });
+
+            document.querySelectorAll(".zone-btn").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    const idx = parseInt(btn.getAttribute("data-zone"), 10);
+                    currentHour = TOUR_STOPS[idx].time;
+                    timeSlider.value = currentHour;
+                    focusOnZone(idx, true);
+                });
+            });
+
+            document.getElementById("btn-enter-park").addEventListener("click", async () => {
+                document.getElementById("welcome-modal").style.display = "none";
+                await soundEngine.init();
+                soundEngine.setMuted(false);
+                btnAudio.textContent = "🔊";
+                focusOnZone(0, false);
+                setAutoTour(true);
+            });
+
+            // RWD 視窗尺寸與螢幕旋轉自適應
+            window.addEventListener("resize", () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            });
+
+            // 主動畫迴圈
+            const clock = new THREE.Clock();
+            let fireworkCooldown = 0;
+
+            function animate() {
+                requestAnimationFrame(animate);
+                const delta = clock.getDelta();
+                const elapsed = clock.getElapsedTime();
+
+                if (isAutoTour) {
+                    currentHour += delta * 0.34;
+                    if (currentHour > 21.4) currentHour = 9.0;
+                    timeSlider.value = currentHour.toFixed(2);
+
+                    let targetZone = 0;
+                    for (let i = 0; i < TOUR_STOPS.length; i++) {
+                        if (currentHour >= TOUR_STOPS[i].time - 0.45) targetZone = i;
+                    }
+                    if (targetZone !== activeZoneIndex) focusOnZone(targetZone, false);
+
+                    desiredSpherical.theta += delta * 0.14;
+                }
+
+                updateDayNightCycle(currentHour);
+
+                dumboSpinner.rotation.y += delta * 0.95;
+                dumboElephants.forEach(item => {
+                    item.mesh.position.y = Math.sin(elapsed * 2.5 + item.offset) * 0.42;
+                });
+                rotatingProps.forEach(prop => {
+                    prop.rotation.y += delta * 1.4;
+                });
+
+                const coasterAng = elapsed * 1.6;
+                spaceCoaster.position.set(-1.5 + Math.cos(coasterAng) * 3.4, 2.45, 3.6 + Math.sin(coasterAng) * 3.4);
+                spaceCoaster.rotation.y = -coasterAng;
+
+                const mineAng = elapsed * 1.4;
+                mineCart.position.set(-2.2 + Math.cos(mineAng) * 3.2, 2.45 + Math.sin(mineAng) * 0.75, -3.4 + Math.sin(mineAng) * 3.2);
+                mineCart.rotation.y = -mineAng;
+
+                const boatAng = elapsed * 0.25;
+                riverboat.position.set(Math.cos(boatAng) * 4.9, 0.05, Math.sin(boatAng) * 4.9);
+                riverboat.rotation.y = -boatAng;
+
+                const monoAng = -elapsed * 0.28;
+                monorailTrain.position.set(Math.cos(monoAng) * 25.2, 2.95, Math.sin(monoAng) * 25.2);
+                monorailTrain.rotation.y = -monoAng;
+
+                const trainAng = elapsed * 0.22;
+                disneyTrain.position.set(Math.cos(trainAng) * 22.5, 0.1, Math.sin(trainAng) * 22.5);
+                disneyTrain.rotation.y = -trainAng;
+
+                paradeFloats.forEach(pf => {
+                    const pAng = elapsed * 0.35 + pf.offset;
+                    pf.group.position.set(Math.cos(pAng) * 8.7, 0.05, -1 + Math.sin(pAng) * 8.7);
+                    pf.group.rotation.y = -pAng;
+                });
+
+                npcCharacters.forEach(npc => {
+                    npc.phase += delta * 1.35;
+                    const wx = npc.config.home.x + Math.cos(npc.phase) * npc.config.radius;
+                    const wz = npc.config.home.z + Math.sin(npc.phase) * npc.config.radius;
+                    const dx = wx - npc.group.position.x;
+                    const dz = wz - npc.group.position.z;
+                    if (Math.hypot(dx, dz) > 0.001) npc.group.rotation.y = Math.atan2(dx, dz);
+                    npc.group.position.x = wx;
+                    npc.group.position.z = wz;
+
+                    if (npc.jumpTimer > 0) {
+                        npc.jumpTimer -= delta;
+                        npc.group.position.y = Math.abs(Math.sin(npc.jumpTimer * 12)) * 0.65;
+                        npc.armR.rotation.z = Math.PI * 0.85 + Math.sin(npc.jumpTimer * 24) * 0.4;
+                    } else {
+                        npc.group.position.y = Math.abs(Math.sin(npc.phase * 4)) * 0.06;
+                        npc.armR.rotation.z = Math.sin(npc.phase * 4) * 0.2;
+                    }
+                });
+
+                if (currentHour >= 19.3) {
+                    fireworkCooldown -= delta;
+                    if (fireworkCooldown <= 0) {
+                        spawnFireworkBurst((Math.random() - 0.5) * 8, 15 + Math.random() * 4, -2 + (Math.random() - 0.5) * 4);
+                        fireworkCooldown = 1.45;
+                    }
+                }
+
+                for (let i = fireworkParticles.length - 1; i >= 0; i--) {
+                    const p = fireworkParticles[i];
+                    p.life -= delta;
+                    p.vel.y -= 4.5 * delta;
+                    p.mesh.position.addScaledVector(p.vel, delta);
+                    p.mesh.scale.setScalar(Math.max(0.01, p.life));
+                    if (p.life <= 0) {
+                        worldGroup.remove(p.mesh);
+                        fireworkParticles.splice(i, 1);
+                    }
+                }
+
+                currentTarget.lerp(desiredTarget, 0.07);
+                spherical.radius += (desiredSpherical.radius - spherical.radius) * 0.08;
+                spherical.theta += (desiredSpherical.theta - spherical.theta) * 0.08;
+                spherical.phi += (desiredSpherical.phi - spherical.phi) * 0.08;
+                updateCameraTransform();
+
+                renderer.render(scene, camera);
+            }
+
+            updateDayNightCycle(currentHour);
+            updateCameraTransform();
+            animate();
+        };
+    </script>
+</body>
+</html>

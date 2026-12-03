@@ -1,0 +1,67 @@
+{
+  "name": "東京迪士尼樂園一日遊 3D 互動地圖",
+  "short_name": "迪士尼3D導覽",
+  "description": "結合 Three.js 實體 3D 建築、日夜光影煙火與 Tone.js 夢幻音樂盒音效的 RWD / PWA 互動旅遊地圖",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120",
+  "lang": "zh-TW",
+  "categories": ["travel", "entertainment", "navigation"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "灰姑娘城堡煙火秀",
+      "short_name": "城堡煙火",
+      "description": "直接前往 20:00 灰姑娘城堡欣賞光雕與煙火",
+      "url": "./index.html?mode=fireworks",
+      "icons": [
+        {
+          "src": "./icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "樂園 3D 全景視角",
+      "short_name": "園區全景",
+      "description": "俯瞰東京迪士尼五大主題區域全貌",
+      "url": "./index.html?mode=panorama",
+      "icons": [
+        {
+          "src": "./icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}

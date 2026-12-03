@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <!-- RWD 視口與劉海屏安全區域適配設定 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0b1120">
+    <meta name="description" content="東京迪士尼樂園一日遊 3D 互動地圖 - 結合 Three.js 實體 3D 建築與 Tone.js 夢幻音樂盒音效的 RWD / PWA 沉浸式旅遊體驗">
+
+    <!-- PWA Android / Chrome / iOS Safari 設定 -->
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="迪士尼3D導覽">
+    <link rel="manifest" href="./manifest.json">
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+    <link rel="apple-touch-icon" sizes="192x192" href="./icons/icon-192.png">
+
+    <title>東京迪士尼樂園一日遊 3D 互動地圖</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js (r128) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Tone.js for Dreamy Music Box & Fireworks SFX -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+
+    <!-- RWD 與玻璃擬態樣式 -->
+    <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body class="text-white">
+
+    <!-- 3D WebGL Canvas Container -->
+    <main id="canvas-wrapper" aria-label="東京迪士尼樂園 3D 互動場景"></main>
+
+    <!-- Top HUD: RWD 響應式標題列與功能按鈕 -->
+    <header class="fixed top-0 left-0 right-0 z-20 safe-header pointer-events-none flex flex-col md:flex-row items-stretch md:items-center justify-between gap-1.5 sm:gap-2">
+        <!-- 標題與時間狀態列 -->
+        <div class="glass-panel rounded-2xl px-3 py-1.5 sm:px-4 sm:py-2.5 pointer-events-auto flex items-center justify-between md:justify-start gap-2.5 sm:gap-3">
+            <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div class="w-8 h-8 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-gradient-to-br from-pink-500 via-purple-500 to-sky-500 flex items-center justify-center text-base sm:text-xl shadow-lg">
+                    🏰
+                </div>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5 sm:gap-2">
+                        <h1 class="font-black text-sm sm:text-base md:text-lg tracking-wide text-white truncate">東京迪士尼樂園 3D</h1>
+                        <span id="park-status-badge" class="shrink-0 text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-pink-500/30 text-pink-200 border border-pink-400/30">✨ 開園</span>
+                        <span id="offline-badge" class="hidden shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-amber-500/30 text-amber-200 border border-amber-400/30">📡 離線模式</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-slate-300 mt-0.5">
+                        <span id="time-display" class="font-mono font-bold text-amber-300 text-xs sm:text-sm">09:00 AM</span>
+                        <span>•</span>
+                        <span id="phase-display" class="truncate">晨光開園歡樂</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 手機版資訊卡片展開/收合按鈕 -->
+            <button id="btn-toggle-card-mobile" type="button" title="顯示/隱藏景點說明" class="md:hidden shrink-0 px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-xs font-bold transition cursor-pointer">
+                📖 <span class="xs-hide">簡介</span>
+            </button>
+        </div>
+
+        <!-- 右側互動控制按鈕列 (支援觸控大按鈕) -->
+        <nav aria-label="場景控制工具列" class="glass-panel rounded-2xl p-1 sm:p-1.5 pointer-events-auto flex items-center justify-between sm:justify-end gap-1 sm:gap-1.5">
+            <button id="btn-auto-tour" type="button" class="flex-1 sm:flex-initial justify-center px-2.5 sm:px-3 py-2 rounded-xl bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-400 hover:to-purple-500 active:scale-95 text-xs sm:text-sm font-bold flex items-center gap-1 transition shadow-md cursor-pointer">
+                <span id="auto-icon">⏸</span>
+                <span id="auto-text">自動導覽</span>
+            </button>
+            <button id="btn-panorama" type="button" title="回到東京迪士尼全景視角 (快捷鍵 R)" class="px-2.5 sm:px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-xs sm:text-sm font-bold flex items-center gap-1 transition cursor-pointer">
+                <span>🎡</span>
+                <span class="hidden sm:inline">全景</span>
+            </button>
+            <button id="btn-fireworks" type="button" title="施放城堡煙火秀 (快捷鍵 F)" class="px-2.5 sm:px-3 py-2 rounded-xl bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/30 active:scale-95 text-xs sm:text-sm font-bold flex items-center gap-1 transition cursor-pointer">
+                <span>🎆</span>
+                <span class="hidden sm:inline">煙火</span>
+            </button>
+            <button id="btn-install-pwa" type="button" title="安裝為桌面或手機 App" class="hidden px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/30 active:scale-95 text-xs sm:text-sm font-bold items-center gap-1 transition cursor-pointer">
+                <span>📲</span>
+                <span class="hidden lg:inline">安裝 App</span>
+            </button>
+            <button id="btn-audio" type="button" aria-pressed="false" title="夢幻音樂盒音效開關 (快捷鍵 M)" class="p-2 min-w-[38px] rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-sm transition cursor-pointer">
+                🔇
+            </button>
+        </nav>
+    </header>
+
+    <!-- Floating Attraction / Character Interaction Card (RWD 自適應位置與寬度) -->
+    <aside id="info-card" class="fixed info-card-layout z-20 glass-panel rounded-2xl p-3 sm:p-4 transition-all duration-300 pointer-events-auto border-l-4 border-pink-400">
+        <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+                <span id="card-tag" class="inline-block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-pink-500/25 text-pink-200 mb-1">
+                    ZONE 01 • 09:00 世界市集 & 大飯店
+                </span>
+                <h2 id="card-title" class="text-sm sm:text-lg font-black text-white leading-snug">世界市集 & 東京迪士尼樂園大飯店</h2>
+            </div>
+            <button id="btn-close-card" type="button" aria-label="關閉資訊卡" class="shrink-0 text-slate-400 hover:text-white text-sm p-1.5 cursor-pointer">✕</button>
+        </div>
+        <p id="card-desc" class="text-xs sm:text-sm text-slate-200 mt-1.5 leading-relaxed">
+            穿過維多利亞雙尖塔飯店門面與十字玻璃拱頂商店街，在經典米奇迎賓花壇前拍下開園第一張紀念照！
+        </p>
+        <div class="mt-2.5 sm:mt-3 pt-2 border-t border-white/10 flex items-center justify-between gap-2 text-[11px] sm:text-xs text-sky-300">
+            <span class="truncate">💡 點擊 3D 建築或遊客互動</span>
+            <button id="btn-interact-npc" type="button" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-pink-500/30 hover:bg-pink-500/50 active:scale-95 text-white font-bold transition cursor-pointer">
+                🎈 遊客互動
+            </button>
+        </div>
+    </aside>
+
+    <!-- PWA 新版本更新提示條 -->
+    <div id="pwa-update-toast" class="hidden fixed bottom-28 sm:bottom-32 left-1/2 -translate-x-1/2 z-30 glass-panel rounded-full px-4 py-2 flex items-center gap-3 text-xs sm:text-sm border border-emerald-400/40">
+        <span>✨ 發現新版本內容</span>
+        <button id="btn-update-pwa" type="button" class="px-3 py-1 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold cursor-pointer">立即更新</button>
+    </div>
+
+    <!-- Bottom Timeline & 5 Disney Lands Selector (RWD 響應式底部面板) -->
+    <footer class="fixed bottom-0 left-0 right-0 z-20 safe-footer pointer-events-none flex flex-col gap-2">
+        <div class="glass-panel rounded-2xl px-3 py-2 sm:px-4 sm:py-2.5 pointer-events-auto max-w-4xl w-full mx-auto">
+            <div class="landscape-compact-hide flex items-center justify-between text-[10px] sm:text-[11px] text-slate-300 mb-1">
+                <span>09:00 晨光</span>
+                <span class="text-pink-300 font-bold truncate px-2">拖曳時間軸體驗日間遊行與夜間煙火</span>
+                <span>21:30 夜空</span>
+            </div>
+            <input id="time-slider" type="range" min="9" max="21.5" step="0.02" value="9.0" aria-label="時間軸滑桿" class="w-full accent-pink-400 h-2 bg-slate-700 rounded-lg cursor-pointer">
+
+            <div id="zones-container" class="grid grid-cols-5 gap-1 sm:gap-2 mt-1.5 sm:mt-2">
+                <button data-zone="0" type="button" class="zone-btn active-zone rounded-xl p-1.5 sm:p-2 border border-white/15 bg-white/5 hover:bg-white/15 text-center sm:text-left transition cursor-pointer">
+                    <div class="text-[9px] sm:text-[10px] text-amber-300 font-bold">09:00</div>
+                    <div class="text-[11px] sm:text-xs font-bold truncate">🎪 <span class="hidden sm:inline">世界市集</span><span class="sm:hidden">市集</span></div>
+                </button>
+                <button data-zone="1" type="button" class="zone-btn rounded-xl p-1.5 sm:p-2 border border-white/15 bg-white/5 hover:bg-white/15 text-center sm:text-left transition cursor-pointer">
+                    <div class="text-[9px] sm:text-[10px] text-orange-300 font-bold">11:30</div>
+                    <div class="text-[11px] sm:text-xs font-bold truncate">⛰️ <span class="hidden sm:inline">西部樂園</span><span class="sm:hidden">西部</span></div>
+                </button>
+                <button data-zone="2" type="button" class="zone-btn rounded-xl p-1.5 sm:p-2 border border-white/15 bg-white/5 hover:bg-white/15 text-center sm:text-left transition cursor-pointer">
+                    <div class="text-[9px] sm:text-[10px] text-pink-300 font-bold">14:30</div>
+                    <div class="text-[11px] sm:text-xs font-bold truncate">🎠 <span class="hidden sm:inline">夢幻樂園</span><span class="sm:hidden">夢幻</span></div>
+                </button>
+                <button data-zone="3" type="button" class="zone-btn rounded-xl p-1.5 sm:p-2 border border-white/15 bg-white/5 hover:bg-white/15 text-center sm:text-left transition cursor-pointer">
+                    <div class="text-[9px] sm:text-[10px] text-sky-300 font-bold">17:30</div>
+                    <div class="text-[11px] sm:text-xs font-bold truncate">🚀 <span class="hidden sm:inline">明日樂園</span><span class="sm:hidden">明日</span></div>
+                </button>
+                <button data-zone="4" type="button" class="zone-btn rounded-xl p-1.5 sm:p-2 border border-white/15 bg-white/5 hover:bg-white/15 text-center sm:text-left transition cursor-pointer">
+                    <div class="text-[9px] sm:text-[10px] text-purple-300 font-bold">20:00</div>
+                    <div class="text-[11px] sm:text-xs font-bold truncate">🎆 <span class="hidden sm:inline">灰姑娘城堡</span><span class="sm:hidden">城堡</span></div>
+                </button>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Welcome Start Overlay -->
+    <div id="welcome-modal" class="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+        <div class="glass-panel rounded-3xl p-5 sm:p-6 max-w-md w-full text-center border border-pink-400/35 my-auto">
+            <div class="w-14 h-14 sm:w-16 sm:h-16 mx-auto mb-3 rounded-2xl bg-gradient-to-tr from-pink-500 via-amber-400 to-sky-500 flex items-center justify-center text-2xl sm:text-3xl shadow-xl">
+                🏰
+            </div>
+            <h2 class="text-xl sm:text-2xl font-black text-white mb-2">東京迪士尼樂園 • 3D 夢幻一日遊</h2>
+            <p class="text-xs sm:text-sm text-slate-300 leading-relaxed mb-4 text-left sm:text-center">
+                沉浸式體驗從晨光開園到夜晚星空煙火秀的立體迪士尼世界！<br>
+                • <strong class="text-pink-300">桌面操作</strong>：滑鼠拖曳旋轉、滾輪縮放、點擊地標與遊客（支援快捷鍵 <kbd class="px-1 py-0.5 rounded bg-white/10 text-[10px]">Space</kbd> / <kbd class="px-1 py-0.5 rounded bg-white/10 text-[10px]">1-5</kbd> / <kbd class="px-1 py-0.5 rounded bg-white/10 text-[10px]">F</kbd>）<br>
+                • <strong class="text-amber-300">手機觸控</strong>：單指旋轉視角、雙指捏合縮放（支援 PWA 離線安裝）
+            </p>
+            <p id="ios-install-hint" class="hidden text-[11px] text-sky-200 bg-sky-500/15 border border-sky-400/30 rounded-xl px-3 py-2 mb-3">
+                📱 iPhone / iPad 可點選 Safari 下方「分享 ▸ 加入主畫面」安裝為獨立 App！
+            </p>
+            <button id="btn-enter-park" type="button" class="w-full py-3 sm:py-3.5 px-6 rounded-2xl bg-gradient-to-r from-pink-500 via-purple-500 to-sky-500 hover:brightness-110 active:scale-95 text-white font-black text-sm sm:text-base shadow-lg transition cursor-pointer">
+                ✨ 進入夢幻王國 (開啟 3D 導覽與音樂)
+            </button>
+        </div>
+    </div>
+
+    <!-- 模組化腳本 -->
+    <script defer src="./js/data.js"></script>
+    <script defer src="./js/sound.js"></script>
+    <script defer src="./js/app.js"></script>
+</body>
+</html>
